@@ -4,6 +4,12 @@ English · [Русский](CHANGELOG.ru.md)
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/).
 
+## [1.9.1] – 2026-12-08
+
+### Fixed
+
+- `pairs` and `notes` no longer return edits and comments that were already learned after a document's folder is moved or renamed. The learning ledger keys entries by the review itself (the new `rid` field in `*.review.json`, `created` in older files) instead of the review file path. Ledgers written by earlier versions keep working: path keys are still recognized.
+
 ## [1.9.0] – 2026-11-25
 
 ### Added

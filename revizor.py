@@ -51,7 +51,7 @@ try:
 except ImportError:  # Windows: блокировки файла правок на fcntl, без них два процесса потеряют правки
     fcntl = None
 
-__version__ = "1.9.0"
+__version__ = "1.9.1"
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
@@ -293,6 +293,7 @@ def load(doc: Path) -> dict:
         "register": None,
         "status": "open",
         "created": now(),
+        "rid": os.urandom(8).hex(),  # имя ревью для журнала обучения: не меняется при переезде и переименовании файла
         "updated": None,
         "items": [],
     }
@@ -1046,6 +1047,14 @@ def known_sidecars(extra=(), discover=False) -> list:
     return sorted(f for f in found if Path(f).is_file())
 
 
+def learn_key(f: str, review: dict, tail: str):
+    """Ключ записи в журнале обучения и ключ до 1.10.0. Новый держится за ревью (rid, у старых – created), а не за путь:
+    после переезда или переименования папки разобранные правки не приходят снова. Старый – путь файла правок."""
+    anchor = review.get("rid") or review.get("created")
+    legacy = sha(f"{f}#{tail}")
+    return (sha(f"review:{anchor}#{tail}") if anchor else legacy), legacy
+
+
 def collect_pairs(ledger: dict, extra=(), discover=False) -> dict:
     """Новые сигналы для обучения: правки владельца (пары), отметки «это не нейрослоп», принятые находки проверки."""
     seen = set(ledger.get("seen", []))
@@ -1056,8 +1065,8 @@ def collect_pairs(ledger: dict, extra=(), discover=False) -> dict:
         except (OSError, ValueError):
             continue
         for i in review.get("items", []):
-            key = sha(f"{f}#{i.get('id')}")  # в журнале скилла – хэш: пути к рабочим документам туда не попадают
-            if key in seen or i.get("state") != "applied" or i.get("kind") != "edit":
+            key, legacy = learn_key(f, review, str(i.get("id")))  # в журнале скилла – хэш: пути к рабочим документам туда не попадают
+            if key in seen or legacy in seen or i.get("state") != "applied" or i.get("kind") != "edit":
                 continue
             before, after = i.get("quote", ""), i.get("replacement", "")
             if re.sub(r"\s+", " ", before).strip() == re.sub(r"\s+", " ", after).strip():
@@ -1069,8 +1078,8 @@ def collect_pairs(ledger: dict, extra=(), discover=False) -> dict:
             # чистая механика из проверки («Исправить» без ручной правки) – подтверждение правила, а не новый пример
             (confirmed if i.get("source") == "radar" and not i.get("why") else pairs).append(entry)
         for d in review.get("dismissed", []):
-            key = sha(f"{f}#x:{d.get('rule')}:{d.get('prefix', '')}{d.get('quote', '')}")
-            if key not in seen:
+            key, legacy = learn_key(f, review, f"x:{d.get('rule')}:{d.get('prefix', '')}{d.get('quote', '')}")
+            if key not in seen and legacy not in seen:
                 dismissed.append({"key": key, "doc": review.get("doc"), "rule": d.get("rule"), "quote": d.get("quote"), "before": d.get("prefix"),
                                   "lang": text_lang(f"{d.get('prefix', '')}{d.get('quote', '')}")})
     return {"pairs": pairs, "dismissed": dismissed, "confirmed": confirmed}
@@ -1086,8 +1095,8 @@ def collect_notes(seen: set, extra=(), discover=False) -> list:
         except (OSError, ValueError):
             continue
         for i in review.get("items", []):
-            key = sha(f"{f}#n:{i.get('id')}")
-            if key in seen or i.get("kind") != "comment" or i.get("state") not in ("applied", "rejected"):
+            key, legacy = learn_key(f, review, f"n:{i.get('id')}")
+            if key in seen or legacy in seen or i.get("kind") != "comment" or i.get("state") not in ("applied", "rejected"):
                 continue
             if not (i.get("comment") or "").strip():
                 continue

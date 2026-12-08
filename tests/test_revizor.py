@@ -1002,6 +1002,23 @@ class LearnTest(unittest.TestCase):
         self.cli("pairs", "--ack")
         self.assertNotIn("/", ledger.read_text(encoding="utf-8").split('"seen"')[1].split("]")[0])
 
+    def test_moved_review_is_not_learned_again(self):
+        self.cli("pairs")
+        self.cli("pairs", "--ack")
+        self.cli("notes")
+        self.cli("notes", "--ack")
+        moved = self.doc.parent.parent / "moved"
+        self.doc.parent.rename(moved)
+        self.assertEqual(self.cli("pairs", "--count", "--dir", str(moved)).strip(), "0")
+        self.assertEqual(self.cli("notes", "--count", "--dir", str(moved)).strip(), "0")
+
+    def test_ledger_written_before_rid_still_recognized(self):
+        self.cli("pairs")
+        ledger = Path(json.loads(self.cli("pairs"))["files"]["ledger"])
+        old = revizor.sha(f"{revizor.sidecar(self.doc)}#a")
+        ledger.write_text(json.dumps({"seen": [old], "stats": {}}), encoding="utf-8")
+        self.assertEqual(json.loads(self.cli("pairs"))["pairs"], [])
+
     def test_count_does_not_replace_batch(self):
         self.cli("pairs")
         r = revizor.load(self.doc)
