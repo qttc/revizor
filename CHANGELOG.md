@@ -4,6 +4,13 @@ English · [Русский](CHANGELOG.ru.md)
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/).
 
+## [1.9.2] – 2026-12-09
+
+### Fixed
+
+- On macOS, `open` reuses the Chrome tab that already shows the document and reloads it. Before, every `open` added a new tab. A new tab opens only for a document that is not open yet.
+- Pages open in the user's main Chrome even when a second Chrome with a remote debugging port runs next to it (an agent's browser). Before, macOS could hand the link to that second Chrome, without the user's logins.
+
 ## [1.9.1] – 2026-12-08
 
 ### Fixed

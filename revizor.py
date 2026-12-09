@@ -51,7 +51,7 @@ try:
 except ImportError:  # Windows: блокировки файла правок на fcntl, без них два процесса потеряют правки
     fcntl = None
 
-__version__ = "1.9.1"
+__version__ = "1.9.2"
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
@@ -1244,9 +1244,64 @@ def cmd_pairs(args) -> int:
     return 0
 
 
+# JXA по PID: у агента рядом бывает второй Chrome с отладочным портом, и обращение по имени
+# приложения уходит в него. Вкладка с тем же адресом (без ?query и #hash) перезагружается,
+# иначе новая вкладка в первом окне основного Chrome.
+CHROME_TAB_JXA = r'''
+function run(argv) {
+  var c = Application(Number(argv[0])), url = argv[1], base = argv[2];
+  var ws = c.windows();
+  for (var i = 0; i < ws.length; i++) {
+    var ts = ws[i].tabs();
+    for (var j = 0; j < ts.length; j++) {
+      var u = ts[j].url();
+      if (u === base || u.indexOf(base + "?") === 0 || u.indexOf(base + "#") === 0) {
+        ts[j].url = url; ws[i].activeTabIndex = j + 1; ws[i].index = 1; c.activate();
+        return "reused";
+      }
+    }
+  }
+  if (!ws.length) return "none";
+  ws[0].tabs.push(c.Tab({url: url})); ws[0].activeTabIndex = ws[0].tabs.length; ws[0].index = 1; c.activate();
+  return "new";
+}
+'''
+
+
+def main_chrome_pid():
+    """PID основного Chrome на macOS: без отладочного порта и своего --user-data-dir."""
+    try:
+        out = subprocess.run(["ps", "ax", "-o", "pid=,command="], capture_output=True, text=True)
+    except OSError:
+        return None
+    for line in (getattr(out, "stdout", "") or "").splitlines():
+        pid, _, cmd = line.strip().partition(" ")
+        if cmd.endswith("/Contents/MacOS/Google Chrome") or "/Contents/MacOS/Google Chrome " in cmd:
+            if "--remote-debugging-port" not in cmd and "--user-data-dir" not in cmd:
+                return pid
+    return None
+
+
+def chrome_reuse_tab(url: str) -> bool:
+    """Открыть url во вкладке основного Chrome, переиспользуя вкладку того же документа."""
+    pid = main_chrome_pid()
+    if not pid:
+        return False
+    s = urlsplit(url)
+    base = urlunsplit((s.scheme, s.netloc, s.path, "", ""))
+    try:
+        res = subprocess.run(["osascript", "-l", "JavaScript", "-", pid, url, base], input=CHROME_TAB_JXA,
+                             capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return (getattr(res, "stdout", "") or "").strip() in ("reused", "new")
+
+
 def open_browser(url: str) -> None:
     """Chrome на macOS, иначе браузер по умолчанию. Не открылся – ссылка уже напечатана, её откроют руками."""
     if sys.platform == "darwin":
+        if chrome_reuse_tab(url):
+            return
         try:
             if subprocess.run(["open", "-a", "Google Chrome", url], capture_output=True).returncode == 0:
                 return

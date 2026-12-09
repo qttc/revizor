@@ -1357,6 +1357,39 @@ class BrowserTest(unittest.TestCase):
         revizor.open_browser("http://127.0.0.1:1/")
         self.assertEqual(len(self.calls), 1)
 
+    def test_mac_picks_main_chrome_and_reuses_tab(self):
+        revizor.sys.platform = "darwin"
+        ps = ("  11 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --remote-debugging-port=9222 "
+              "--user-data-dir=/tmp/agent\n"
+              "  22 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n"
+              "  33 /Applications/Google Chrome.app/Contents/Frameworks/x/Google Chrome Helper --type=gpu\n")
+        seen = []
+
+        def run(cmd, **kw):
+            seen.append(cmd)
+            if cmd[0] == "ps":
+                return type("R", (), {"returncode": 0, "stdout": ps})()
+            if cmd[0] == "osascript":
+                return type("R", (), {"returncode": 0, "stdout": "reused\n"})()
+            self.fail("open -a не нужен, вкладка переиспользована")
+        revizor.subprocess.run = run
+        revizor.open_browser("http://127.0.0.1:1/doc.md?t=1")
+        osa = [c for c in seen if c[0] == "osascript"][0]
+        self.assertEqual(osa[-3:], ["22", "http://127.0.0.1:1/doc.md?t=1", "http://127.0.0.1:1/doc.md"])
+        self.assertEqual(self.calls, [])
+
+    def test_mac_only_agent_chrome_falls_back_to_open(self):
+        revizor.sys.platform = "darwin"
+        ps = "  11 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --remote-debugging-port=9222\n"
+        seen = []
+
+        def run(cmd, **kw):
+            seen.append(cmd[0])
+            return type("R", (), {"returncode": 0, "stdout": ps if cmd[0] == "ps" else ""})()
+        revizor.subprocess.run = run
+        revizor.open_browser("http://127.0.0.1:1/")
+        self.assertEqual(seen, ["ps", "open"])
+
     def test_missing_doc_exits(self):
         with self.assertRaises(SystemExit):
             revizor.main(["wait", "/нет/такого.md"])
