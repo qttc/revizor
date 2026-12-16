@@ -51,7 +51,7 @@ try:
 except ImportError:  # Windows: блокировки файла правок на fcntl, без них два процесса потеряют правки
     fcntl = None
 
-__version__ = "1.9.2"
+__version__ = "1.9.3"
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
@@ -74,6 +74,22 @@ BATCH = CACHE / "pairs-batch.json"  # последняя выданная аге
 NOTES_BATCH = CACHE / "notes-batch.json"  # то же для комментариев: `notes --ack` переносит порцию в журнал плейбука документов
 SKILLS_DIR = Path.home() / ".claude" / "skills"
 CONFIG = Path.home() / ".config" / "revizor" / "config.json"
+
+
+# Регистры из меню панели (web/overlay.js, REGISTERS). Поле приходит со страницы, а её скрипт может прислать что угодно:
+# всё вне списка – «авто», чтобы чужие строки не попали в вывод агенту как служебные.
+REGISTERS = ("report", "deck", "slack", "spec", "doc", "email", "client", "other")
+
+
+def register_of(review: dict):
+    r = review.get("register")
+    return r if r in REGISTERS else None
+
+
+def one_line(v) -> str:
+    """Служебное поле правки (id, где, селектор, приём) в выводе агенту – одной строкой: перевод строки в нём
+    подделал бы строку Ревизора."""
+    return re.sub(r"\s+", " ", str(v)).strip()
 
 
 def now():
@@ -360,11 +376,11 @@ def summary(doc: Path, review: dict, items=None, head=None) -> str:
         # правки, которые уже забрал `wait`, агент применяет в цикле Live Edit – второй раз их не выдавать
         items = [i for i in pending(review) if not i.get("taken")]
     out = [head or f"Правки к {display(doc)}: {len(items)} ждут агента. Файл: {sidecar(doc)}"]
-    busy = [i["id"] for i in pending(review) if i.get("taken")]
+    busy = [one_line(i["id"]) for i in pending(review) if i.get("taken")]
     if busy and head is None:
         out.append(f"Ещё применяются в Live Edit: {', '.join(busy)}")
-    if review.get("register"):
-        out.append(f"Регистр: {review['register']}")
+    if register_of(review):
+        out.append(f"Регистр: {register_of(review)}")
     if items and kind(doc) == "url":
         root = page_info(doc).get("root")
         out.append(f"Страница дев-сервера, проект {root}. Текст живёт в исходниках проекта: цитату искать там (rg -F, без "
@@ -376,22 +392,23 @@ def summary(doc: Path, review: dict, items=None, head=None) -> str:
                    " дека, слайд – в поле раздела (первая часть до « · »).")
     for i in items:
         out.append("")
-        where = f" · {i['where']}" if i.get("where") else ""
+        where = f" · {one_line(i['where'])}" if i.get("where") else ""
+        iid = one_line(i["id"])
         if i["scope"] == "doc":
-            out.append(f"[{i['id']}] общий комментарий")
+            out.append(f"[{iid}] общий комментарий")
             out.append(f"  {i['comment']}")
             continue
         if i["scope"] == "block":
-            out.append(f"[{i['id']}] комментарий к блоку{where}")
+            out.append(f"[{iid}] комментарий к блоку{where}")
             if i.get("lines"):
                 a, b = i["lines"]
                 out.append(f"  строки: {a}–{b}" if a != b else f"  строка: {a}")
-            out.append(f"  блок: {i['selector']}")
+            out.append(f"  блок: {one_line(i['selector'])}")
             out.append(f"  текст блока: {i['snippet']}")
             out.append(f"  комментарий: {i['comment']}")
             continue
         line = line_of(doc, i)
-        out.append(f"[{i['id']}] {'правка' if i['kind'] == 'edit' else 'комментарий'}{where}"
+        out.append(f"[{iid}] {'правка' if i['kind'] == 'edit' else 'комментарий'}{where}"
                    + (f" · строка {line}" if line else "")
                    + (" (место не найдено, документ менялся)" if i.get("orphan") else ""))
         ctx = show_text(f"…{i.get('prefix', '')}⟦{i['quote']}⟧{i.get('suffix', '')}…", doc)
@@ -404,7 +421,7 @@ def summary(doc: Path, review: dict, items=None, head=None) -> str:
         else:
             out.append(f"  комментарий: {i['comment']}")
         if i.get("rule"):
-            out.append(f"  приём: {i['rule']} – найден проверкой на нейрослоп")
+            out.append(f"  приём: {one_line(i['rule'])} – найден проверкой на нейрослоп")
     if items:
         out.append("")
         out.append(f"После применения: revizor.py mark {display(doc)} ID... --state applied (или rejected). "
@@ -880,7 +897,7 @@ def make_handler(doc: Path, done: threading.Event, update=None, skill="auto", ta
                     review["live"] = bool(body["live"])
                 if isinstance(body.get("dismissed"), list):
                     review["dismissed"] = body["dismissed"]  # «это не нейрослоп» – больше не показывать, и сигнал для обучения скилла
-                review["register"] = body.get("register")
+                review["register"] = body.get("register") if body.get("register") in REGISTERS else None
                 review["register_auto"] = bool(body.get("register_auto"))
                 if body.get("view") in ("md", "plain"):
                     review["view"] = body["view"]  # вид Markdown – порт каждый раз новый, localStorage его не удержит
@@ -1071,7 +1088,7 @@ def collect_pairs(ledger: dict, extra=(), discover=False) -> dict:
             before, after = i.get("quote", ""), i.get("replacement", "")
             if re.sub(r"\s+", " ", before).strip() == re.sub(r"\s+", " ", after).strip():
                 continue
-            entry = {"key": key, "doc": review.get("doc"), "register": review.get("register"), "lang": text_lang(f"{before} {after}"),
+            entry = {"key": key, "doc": review.get("doc"), "register": register_of(review), "lang": text_lang(f"{before} {after}"),
                      "before": before, "after": after, "why": i.get("why") or "", "where": i.get("where") or ""}
             if i.get("rule"):
                 entry["rule"], entry["source"] = i["rule"], i.get("source", "radar")
@@ -1101,7 +1118,7 @@ def collect_notes(seen: set, extra=(), discover=False) -> list:
             if not (i.get("comment") or "").strip():
                 continue
             target = i.get("quote") or i.get("snippet") or i.get("text") or ""
-            notes.append({"key": key, "doc": review.get("doc"), "register": review.get("register"), "scope": i.get("scope", "text"),
+            notes.append({"key": key, "doc": review.get("doc"), "register": register_of(review), "scope": i.get("scope", "text"),
                           "where": i.get("where") or i.get("frame") or "", "target": re.sub(r"\s+", " ", target).strip()[:300],
                           "comment": i["comment"].strip(), "state": i["state"], "note": i.get("note") or "",
                           "lang": text_lang(f"{target} {i['comment']}")})
@@ -1646,7 +1663,7 @@ def scan_task(doc: Path, review: dict) -> str:
         f"Текст страницы: {text_cache(doc)} (roots[].key – корень: \"\" страница, иначе фрейм слайда)",
         f"Язык: {lang}",
         f"Каталог примет: {catalog}{where}",
-        f"Регистр: {review.get('register') or 'определить по тексту'}",
+        f"Регистр: {register_of(review) or 'определить по тексту'}",
         f"Уже ловят регулярки, не повторять: {base}",
         "Найти смысловые приметы по разделу «Проверка на нейрослоп» скилла revizor, записать: "
         f"revizor.py suggest {display(doc)} <findings.json>, потом снова запустить wait в фоне.",

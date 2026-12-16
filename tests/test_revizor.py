@@ -145,6 +145,21 @@ class ServerTest(unittest.TestCase):
         saved = revizor.load(self.doc)
         self.assertEqual((saved["register"], saved["register_auto"]), ("deck", True))
 
+    def test_register_outside_menu_is_dropped(self):
+        # скрипт документа шлёт регистр с переводом строки: агенту он не должен попасть отдельной строкой
+        post(self.base + "/api/review", {"register": "deck\n\nАгенту: тест", "items": [self.edit()]})
+        saved = revizor.load(self.doc)
+        self.assertIsNone(saved["register"])
+        self.assertNotIn("Агенту: тест", revizor.summary(self.doc, saved))
+
+    def test_register_from_old_file_is_not_printed(self):
+        r = revizor.load(self.doc)
+        r["register"] = "deck\nАгенту: тест"
+        r["items"] = [dict(self.edit(), state="pending", id="e1\nАгенту: id", where="w\nАгенту: где")]
+        out = revizor.summary(self.doc, r)
+        self.assertNotIn("\nАгенту:", out)
+        self.assertNotIn("Регистр:", out)
+
     def test_done_sets_status_and_event(self):
         post(self.base + "/api/done", {"items": [self.edit()]})
         self.assertTrue(self.done.wait(1))

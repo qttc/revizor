@@ -4,6 +4,13 @@ English · [Русский](CHANGELOG.ru.md)
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/).
 
+## [1.9.3] – 2026-12-16
+
+### Security
+
+- The document format (register) sent by the page is saved only if it is one of the editor's menu values, otherwise it falls back to auto. Before, a script in the opened HTML document could write arbitrary lines there, and the agent saw them in the `Register:` line as Revizor's own output. A value already stored in an older review file is not printed either.
+- Service fields of an edit (id, location, block selector, tell id) are printed to the agent on one line. A line break in them can no longer forge a Revizor line.
+
 ## [1.9.2] – 2026-12-09
 
 ### Fixed
