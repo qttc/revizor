@@ -1,6 +1,6 @@
 # Лицензии парсера Markdown
 
-`mdast-gfm.js` собран esbuild из пакетов ниже (`mdast-util-from-markdown@2.0.2`, `micromark-extension-gfm@3.0.0`, `mdast-util-gfm@3.0.0` и их зависимостей). Сборка – `docs/technical.md`.
+`mdast-gfm.js` собран esbuild из пакетов ниже (`mdast-util-from-markdown@2.1.0`, `micromark-extension-gfm@3.0.0`, `mdast-util-gfm@3.1.0` и их зависимостей). Сборка – `docs/technical.md`.
 
 - ccount@2.0.1 – MIT
 - decode-named-character-reference@1.3.0 – MIT
@@ -9,8 +9,8 @@
 - longest-streak@3.1.0 – MIT
 - markdown-table@3.0.4 – MIT
 - mdast-util-find-and-replace@3.0.3 – MIT
-- mdast-util-from-markdown@2.0.2 – MIT
-- mdast-util-gfm@3.0.0 – MIT
+- mdast-util-from-markdown@2.1.0 – MIT
+- mdast-util-gfm@3.1.0 – MIT
 - mdast-util-gfm-autolink-literal@2.0.1 – MIT
 - mdast-util-gfm-footnote@2.1.0 – MIT
 - mdast-util-gfm-strikethrough@2.0.1 – MIT
